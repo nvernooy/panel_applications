@@ -216,3 +216,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project secrets and run artefacts
+.env
+credentials.json
+token.json
+data/
