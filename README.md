@@ -77,7 +77,7 @@ python -m panel_applications fetch
 # See what would happen without downloading or touching state
 python -m panel_applications fetch --dry-run
 
-# Explicit window
+# Explicit window: ignores and doesn't update state, so it's safe to repeat
 python -m panel_applications fetch --since 30d
 python -m panel_applications fetch --since 2026-07-01
 
@@ -118,13 +118,14 @@ All settings are optional environment variables (see `.env.example`):
 | `DOWNLOAD_DIR` | `$DATA_DIR/attachments` | Individual PDFs, one subdirectory per message. |
 | `OUTPUT_DIR` | `$DATA_DIR/merged` | Merged PDFs. |
 | `MAX_MESSAGES` | `500` | Cap on messages handled per run. |
+| `ATTACHMENT_PATTERN` | `panel\|(?<![a-z])forms?(?![a-z])` | Case-insensitive regex on the PDF filename; others (e.g. motivation reports) are ignored. Empty matches all. |
 
 ## Scheduling
 
 Weekly cron, Mondays at 06:00:
 
 ```cron
-0 6 * * 1 cd /home/niel/projects/personal/panel_applications && \
+0 6 * * 1 cd /home/niel/projects/panel_applications && \
   .venv/bin/python -m panel_applications fetch --log-file data/run.log >> data/cron.log 2>&1
 ```
 
@@ -134,8 +135,8 @@ Or as a systemd user timer (`~/.config/systemd/user/`):
 # panel-applications.service
 [Service]
 Type=oneshot
-WorkingDirectory=/home/niel/projects/personal/panel_applications
-ExecStart=/home/niel/projects/personal/panel_applications/.venv/bin/python -m panel_applications fetch
+WorkingDirectory=/home/niel/projects/panel_applications
+ExecStart=/home/niel/projects/panel_applications/.venv/bin/python -m panel_applications fetch
 
 # panel-applications.timer
 [Timer]
@@ -158,9 +159,11 @@ WantedBy=timers.target
 - **Ordering**: merged output is ordered oldest message first, then attachment filename.
 - **Bookmarks**: each source PDF gets an outline entry of
   `<date> - <sender> - <subject> - <filename>`.
+- **Attachment filter**: only PDFs whose filename matches `ATTACHMENT_PATTERN` are downloaded.
+  A message with PDFs but no match is logged as a warning so it can be checked by hand.
 - **Bad files**: attachments that are not really PDFs, are corrupt, or are password-protected
   are logged and skipped rather than failing the run.
-- **Duplicates**: attachments with the same name on one message get `_1`, `_2` suffixes.
+- **Duplicates**: attachments with the same name on one message get `_1`, `_2` suffixes. PDFs that are byte-identical to one already merged in the run are left out of the merged file.
 
 ## Tests
 
@@ -175,5 +178,5 @@ state persistence. The Gmail API itself is not exercised.
 ## Not in scope
 
 - Labelling or archiving processed mail (would need the `gmail.modify` scope).
-- OCR, de-duplication of identical applications, or page-level filtering.
+- OCR, or page-level filtering. Only byte-identical PDFs are de-duplicated.
 - Uploading the merged PDF anywhere.

@@ -69,13 +69,33 @@ def unique_path(directory: Path, filename: str) -> Path:
     raise RuntimeError(f"Could not find a free filename for {filename} in {directory}")
 
 
+def select_parts(payload: dict[str, Any], pattern: str) -> tuple[list[dict], list[dict]]:
+    """Split PDF parts into those whose filename matches pattern and the rest."""
+    matcher = re.compile(pattern, re.IGNORECASE)
+    selected, ignored = [], []
+    for part in iter_parts(payload):
+        if is_pdf_part(part):
+            (selected if matcher.search(part["filename"]) else ignored).append(part)
+    return selected, ignored
+
+
 def download_pdf_attachments(
-    service, message: EmailMessage, download_dir: Path
+    service, message: EmailMessage, download_dir: Path, pattern: str = ""
 ) -> list[SavedAttachment]:
-    """Save every PDF attachment on a message into a per-message subdirectory."""
-    parts = [part for part in iter_parts(message.payload) if is_pdf_part(part)]
+    """Save PDF attachments whose filename matches pattern into a per-message subdirectory."""
+    parts, ignored = select_parts(message.payload, pattern)
+    for part in ignored:
+        logger.debug("Ignoring %r on %s: filename does not match %r", part["filename"], message.id, pattern)
     if not parts:
-        logger.debug("Message %s has no PDF attachments", message.id)
+        if ignored:
+            logger.warning(
+                "No PDF matching %r on %s, check manually: %s",
+                pattern,
+                message.label,
+                ", ".join(part["filename"] for part in ignored),
+            )
+        else:
+            logger.debug("Message %s has no PDF attachments", message.id)
         return []
 
     target_dir = download_dir / f"{message.received_at:%Y%m%d}_{message.id}"
@@ -107,9 +127,13 @@ def download_pdf_attachments(
             )
             continue
 
-        path = unique_path(target_dir, safe_filename(part.get("filename", "")))
-        path.write_bytes(content)
-        logger.info("Saved %s (%d bytes)", path, len(content))
+        path = target_dir / safe_filename(part.get("filename", ""))
+        if path.exists() and path.read_bytes() == content:
+            logger.info("Already on disk: %s", path)
+        else:
+            path = unique_path(target_dir, path.name)
+            path.write_bytes(content)
+            logger.info("Saved %s (%d bytes)", path, len(content))
         saved.append(
             SavedAttachment(
                 path=path,

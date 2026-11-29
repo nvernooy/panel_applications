@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ class MergeResult:
     output_path: Path | None
     merged: list[Path] = field(default_factory=list)
     skipped: list[tuple[Path, str]] = field(default_factory=list)
+    duplicates: list[tuple[Path, Path]] = field(default_factory=list)
     page_count: int = 0
 
     @property
@@ -50,8 +52,15 @@ def merge_pdfs(
 
     ordered = sorted(attachments, key=lambda item: (item.message.received_at, item.path.name))
     writer = PdfWriter()
+    seen: dict[str, Path] = {}
 
     for attachment in ordered:
+        digest = hashlib.sha256(attachment.path.read_bytes()).hexdigest()
+        if digest in seen:
+            logger.info("Skipping %s: identical to %s", attachment.path, seen[digest])
+            result.duplicates.append((attachment.path, seen[digest]))
+            continue
+
         try:
             reader = PdfReader(attachment.path)
             if reader.is_encrypted:
@@ -70,6 +79,7 @@ def merge_pdfs(
                 f"{attachment.message.label} - {attachment.original_filename}",
                 pages_before,
             )
+        seen[digest] = attachment.path
         result.merged.append(attachment.path)
 
     if not result.merged:
@@ -84,11 +94,12 @@ def merge_pdfs(
 
     result.output_path = output_path
     logger.info(
-        "Merged %d file(s) into %s (%d pages, %d skipped)",
+        "Merged %d file(s) into %s (%d pages, %d skipped, %d duplicate)",
         result.merged_count,
         output_path,
         result.page_count,
         len(result.skipped),
+        len(result.duplicates),
     )
     return result
 

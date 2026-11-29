@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,6 +11,9 @@ from dotenv import load_dotenv
 
 # Read-only is enough: run state is tracked locally, we never mutate the mailbox.
 GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
+
+# "form" as a whole word, so "information" or "platform" don't match.
+DEFAULT_ATTACHMENT_PATTERN = r"panel|(?<![a-z])forms?(?![a-z])"
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -63,6 +67,9 @@ class Settings:
     max_messages: int
     """Safety cap on how many messages a single run will process."""
 
+    attachment_pattern: str
+    """Case-insensitive regex a PDF filename must match to be downloaded."""
+
     @classmethod
     def from_env(cls, env_file: Path | None = None) -> Settings:
         load_dotenv(env_file or PROJECT_ROOT / ".env")
@@ -78,6 +85,7 @@ class Settings:
             download_dir=_path("DOWNLOAD_DIR", str(data_dir / "attachments")),
             output_dir=_path("OUTPUT_DIR", str(data_dir / "merged")),
             max_messages=_int("MAX_MESSAGES", 500),
+            attachment_pattern=os.getenv("ATTACHMENT_PATTERN", DEFAULT_ATTACHMENT_PATTERN),
         )
         settings.validate()
         return settings
@@ -89,6 +97,10 @@ class Settings:
             raise ConfigError("INTERVAL_DAYS must be >= 1")
         if self.max_messages < 1:
             raise ConfigError("MAX_MESSAGES must be >= 1")
+        try:
+            re.compile(self.attachment_pattern)
+        except re.error as exc:
+            raise ConfigError(f"ATTACHMENT_PATTERN is not a valid regex: {exc}") from exc
 
     def ensure_directories(self) -> None:
         for directory in (

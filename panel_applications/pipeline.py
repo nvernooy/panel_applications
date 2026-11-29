@@ -62,7 +62,8 @@ def run(
     message_ids = search_message_ids(service, query, settings.max_messages)
     report.messages_matched = len(message_ids)
 
-    already_seen = state.processed
+    # A manual window is a one-off: it neither skips nor records processed messages.
+    already_seen = set() if since_override else state.processed
     new_ids = [message_id for message_id in message_ids if message_id not in already_seen]
     if len(new_ids) != len(message_ids):
         logger.info("Ignoring %d already-processed message(s)", len(message_ids) - len(new_ids))
@@ -80,7 +81,9 @@ def run(
             continue
 
         report.attachments.extend(
-            download_pdf_attachments(service, message, settings.download_dir)
+            download_pdf_attachments(
+                service, message, settings.download_dir, settings.attachment_pattern
+            )
         )
         handled_ids.append(message.id)
 
@@ -93,6 +96,10 @@ def run(
     if merge:
         target = output or settings.output_dir / output_filename(since, started_at)
         report.merge = merge_pdfs(report.attachments, target)
+
+    if since_override:
+        logger.info("Manual --since window, state left unchanged")
+        return report
 
     state.record(handled_ids, started_at)
     save_state(settings.state_file, state)
@@ -119,6 +126,8 @@ def format_report(report: RunReport) -> str:
         )
         if report.merge.skipped:
             lines.append(f"Skipped:    {len(report.merge.skipped)} unreadable file(s)")
+        if report.merge.duplicates:
+            lines.append(f"Duplicates: {len(report.merge.duplicates)} identical file(s) dropped")
     elif report.merge:
         lines.append("Merged:     nothing to merge")
     return "\n".join(lines)

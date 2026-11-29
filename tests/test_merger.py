@@ -98,3 +98,23 @@ def test_build_query_widens_window_by_one_day():
     assert "filename:pdf" in query
     assert f"after:{int(since.timestamp()) - 86400}" in query
     assert query.endswith("-label:done")
+
+
+def test_merge_drops_byte_identical_attachments(tmp_path):
+    original = make_pdf(tmp_path / "form.pdf", pages=2)
+    resent = tmp_path / "form_resent.pdf"
+    resent.write_bytes(original.read_bytes())
+    corrected = make_pdf(tmp_path / "form_v2.pdf", pages=3)
+
+    result = merge_pdfs(
+        [
+            make_attachment(original, datetime(2026, 11, 27, 9, tzinfo=UTC), "first"),
+            make_attachment(resent, datetime(2026, 11, 27, 10, tzinfo=UTC), "resend"),
+            make_attachment(corrected, datetime(2026, 11, 27, 11, tzinfo=UTC), "correction"),
+        ],
+        tmp_path / "out.pdf",
+    )
+
+    assert result.merged == [original, corrected]
+    assert result.duplicates == [(resent, original)]
+    assert result.page_count == 5

@@ -39,7 +39,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     fetch.add_argument(
         "--days",
         type=int,
-        help="Shorthand for --since <N>d; also used as the first-run window",
+        help="Shorthand for --since <N>d",
     )
     fetch.add_argument("--output", type=Path, help="Explicit path for the merged PDF")
     fetch.add_argument("--no-merge", action="store_true", help="Download only, skip merging")
